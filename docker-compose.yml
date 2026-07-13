@@ -1,0 +1,82 @@
+version: '3.8'
+
+networks:
+  local_pipeline_net:
+    driver: bridge
+
+services:
+  # 1. The Custom Laravel PHP-FPM Service
+  laravel_app:
+    build:
+      context: ./laravel-api
+      dockerfile: Dockerfile
+    container_name: local_laravel_backend
+    restart: unless-stopped
+    tty: true
+    environment:
+      - SERVICE_NAME=laravel_app
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres_db
+      - DB_PORT=5432
+      - DB_DATABASE=pipeline_data
+      - DB_USERNAME=postgres_user
+      - DB_PASSWORD=local_password_123
+    volumes:
+      - ./laravel-api:/var/www
+    networks:
+      - local_pipeline_net
+
+  # 2. The Nginx Reverse Proxy (Frontend Ingress Layer)
+  nginx_web:
+    image: nginx:alpine
+    container_name: local_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./laravel-api:/var/www
+      - ./nginx/conf.d:/etc/nginx/conf.d:/ro
+    networks:
+      - local_pipeline_net
+
+  # 3. The Shared Database
+  postgres_db:
+    image: postgres:16-alpine
+    container_name: local_postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=pipeline_data
+      - POSTGRES_USER=postgres_user
+      - POSTGRES_PASSWORD=local_password_123
+    ports:
+      - "5432:5432"
+    volumes:
+      - local_postgres_data:/var/lib/postgresql/data
+    networks:
+      - local_pipeline_net
+
+  # 4. The AI Workflow Orchestrator
+n8n_orchestrator:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: local_n8n_orchestrator
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=UTC
+      - TZ=UTC
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres_db
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=pipeline_data
+      - DB_POSTGRESDB_USER=postgres_user
+      - DB_POSTGRESDB_PASSWORD=local_password_123
+    volumes:
+      - n8n_storage:/home/node/.n8n
+    networks:
+      - pipeline_network
+
+volumes:
+  n8n_storage:
+    driver: local
